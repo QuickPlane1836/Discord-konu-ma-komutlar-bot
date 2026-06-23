@@ -1,0 +1,76 @@
+const { Client, GatewayIntentBits } = require('discord.js');
+const { GoogleGenAI } = require('@google/gen-ai');
+require('dotenv').config();
+
+// Discord İstemcisi Kurulumu
+const client = new Client({
+    intents: [
+        GatewayIntentBits.Guilds,
+        GatewayIntentBits.GuildMessages,
+        GatewayIntentBits.MessageContent
+    ]
+});
+
+// Gemini Yapay Zeka Kurulumu
+// .env dosyanızda GEMINI_API_KEY tanımlı olmalıdır
+const ai = new GoogleGenAI(process.env.GEMINI_API_KEY);
+const model = ai.getGenerativeModel({ model: "gemini-1.5-flash" });
+
+client.once('ready', () => {
+    console.log(` Bot ${client.user.tag} olarak giriş yaptı!`);
+});
+
+client.on('messageCreate', async (message) => {
+    // Botların kendi mesajlarına veya diğer botlara cevap vermesini engelle
+    if (message.author.bot) return;
+
+    // Botun etiketlenip etiketlenmediğini kontrol et
+    const botMention = `<@${client.user.id}>`;
+    if (!message.content.includes(botMention)) return;
+
+    // Mesajdan bot etiketini temizle ve temiz metni al
+    const cleanMessage = message.content.replace(botMention, '').trim().toLowerCase();
+
+    // Eğer etiket var ama yazı yoksa dümdüz selam ver
+    if (!cleanMessage) {
+        return message.reply("Efendim? Beni etiketlediniz, bir şey mi isteyecektiniz? ");
+    }
+
+    // --- 1. KISIM: Özel/Hızlı Cevaplar (Senin istediğin özel durumlar) ---
+    if (cleanMessage === 'nasılsın' || cleanMessage === 'nasılsın?') {
+        return message.reply("İyiyim, teşekkür ederim! Sen nasılsın, her şey yolunda mı? ");
+    }
+
+    if (cleanMessage === 'merhaba' || cleanMessage === 'selam') {
+        return message.reply("Merhaba! Sana nasıl yardımcı olabilirim veya dertleşmek ister misin? ");
+    }
+
+    // --- 2. KISIM: Yapay Zeka / Dertleşme ve Bilgi Alışverişi ---
+    try {
+        // Botun yazıyor olduğunu göstermek için (Estetik durur)
+        await message.channel.sendTyping();
+
+        // Yapay zekaya bir kişilik (prompt) veriyoruz ki dertleşmeyi bilsin
+        const systemPrompt = "Sen arkadaş canlısı, yardımsever, dert dinlemeyi seven ve bilgi alışverişi yapan bir Discord botusun. Kısa, samimi ve Türkçe cevaplar ver.";
+        
+        const prompt = `${systemPrompt}\nKullanıcı: ${cleanMessage}\nBot:`;
+
+        const result = await model.generateContent(prompt);
+        const responseText = result.response.text();
+
+        // Eğer AI boş cevap dönerse önlem alalım
+        if (!responseText) {
+            return message.reply("Şu an tam anlayamadım, tekrar söyler misin?");
+        }
+
+        // Cevabı gönder
+        await message.reply(responseText);
+
+    } catch (error) {
+        console.error("Yapay zeka hatası:", error);
+        await message.reply("Ufak bir sistem hatası aldım, biraz sonra tekrar dertleşelim mi? ");
+    }
+});
+
+// Bot tokeni ile giriş yap
+client.login(process.env.DISCORD_TOKEN);
